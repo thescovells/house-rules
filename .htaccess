@@ -1,0 +1,29 @@
+# Brandy - Apache Routing & Security Configuration
+Options -Indexes
+RewriteEngine On
+RewriteBase /brandy/
+
+# 1. Route /brandy/api/v1/mcp or /brandy/api/mcp to api/mcp.php
+RewriteRule ^api/(v1/)?mcp/?$ api/mcp.php [QSA,L]
+
+# 2. Route /brandy/api/v1/... to api/index.php
+RewriteRule ^api/v1/(.*)$ api/index.php [QSA,L]
+
+# 3. Block direct web access to internal directories
+RewriteRule ^(includes|cache|views)/ - [F,L]
+
+# 4. Prevent direct access to sensitive config, installer, SQL, docs, and dotfiles
+<FilesMatch "^(config(\.local|\.example)?\.php|db\.php|install\.php|.*\.(sql|md)|\..*)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# 5. Allow existing files and directories
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]

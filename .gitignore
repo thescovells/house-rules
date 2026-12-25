@@ -1,0 +1,8 @@
+.DS_Store
+config.local.php
+cache/*
+uploads/*
+!uploads/.htaccess
+AI-First Brand Guidelines System.md
+functional_spec.md
+table_definitions.md
