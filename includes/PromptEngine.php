@@ -1,6 +1,6 @@
 <?php
 /**
- * Brandy - Prompt Engine
+ * House Rules - Prompt Engine
  * Compiles dynamic brand context into structured prompts for LLMs and Human Creators
  */
 
@@ -17,13 +17,16 @@ class PromptEngine {
      * - 'strategy' (Positioning, pitch decks, competitive intelligence)
      * - 'full' (Complete brand dossier)
      */
-    public static function buildPrompt(int $brandId, string $task = 'copywriting', array $options = []): array {
-        $brand = BrandModel::getById($brandId);
+    public static function buildPrompt(int $brandId, string $task = 'copywriting', array $options = [], ?int $workspaceId = null): array {
+        if ($workspaceId === null) {
+            return ['error' => 'Workspace context required'];
+        }
+        $brand = BrandModel::getById($brandId, $workspaceId);
         if (!$brand) {
             return ['error' => 'Brand not found'];
         }
 
-        $dossier = BrandModel::getFullBrandDossier($brandId);
+        $dossier = BrandModel::getFullBrandDossier($brandId, $workspaceId);
         $sections = [];
         $structuredData = [
             'brand_name' => $brand['name'],

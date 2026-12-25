@@ -1,13 +1,13 @@
 <?php
 /**
- * Brandy - Resources, Icons, Templates & Best-in-Class Exemplars
+ * House Rules - Resources, Icons, Templates & Best-in-Class Exemplars
  * Supports attaching files stored locally on server OR linking externally
  */
 
 $pageTitle = 'Brand Resources & Exemplars';
 
 // Handle Form Submissions
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf_token'] ?? '')) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['house_rules_csrf_token'] ?? '')) {
     $action = $_POST['action'] ?? '';
 
     // Save Template (File Upload OR External Link)
@@ -117,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
             'name' => trim($_POST['name'] ?? 'Icon'),
             'url_embed_svg' => $svgUrl,
             'semantic_meaning' => trim($_POST['semantic_meaning'] ?? '')
-        ]);
+        ], $activeBrandId);
         setFlash('success', 'Icon added with semantic rules!');
         header("Location: " . BASE_PATH . "/?view=resources");
         exit;
@@ -125,7 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
 
     // Delete Icon
     if ($action === 'delete_icon') {
-        BrandModel::deleteIcon((int)$_POST['id']);
+        BrandModel::deleteIcon((int)$_POST['id'], $activeBrandId);
         setFlash('success', 'Icon deleted.');
         header("Location: " . BASE_PATH . "/?view=resources");
         exit;

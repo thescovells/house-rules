@@ -1,16 +1,16 @@
 <?php
 /**
- * Brandy - Multi-Agent AI Ingestion & Staging Area
+ * House Rules - Multi-Agent AI Ingestion & Staging Area
  */
 
 $pageTitle = 'Agentic Ingestion & Staging';
 
 require_once __DIR__ . '/../includes/GeminiService.php';
 
-$gemini = new GeminiService();
+$gemini = new GeminiService(null, null, $activeWorkspaceId);
 
 // Handle Form Submissions
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf_token'] ?? '')) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['house_rules_csrf_token'] ?? '')) {
     $action = $_POST['action'] ?? '';
 
     // 1. Upload Brand Collateral & Trigger Ingestion
@@ -45,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
     // 2. Commit a single staged item to live DB
     if ($action === 'commit_item') {
         $itemId = (int)$_POST['item_id'];
-        if (BrandModel::commitStagingItem($itemId)) {
+        if (BrandModel::commitStagingItem($itemId, $activeBrandId, $activeWorkspaceId)) {
             setFlash('success', 'Candidate approved and committed to live database!');
         } else {
             setFlash('error', 'Failed to commit item.');
@@ -57,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
     // 3. Reject a staged item
     if ($action === 'reject_item') {
         $itemId = (int)$_POST['item_id'];
-        BrandModel::updateStagingItemStatus($itemId, 'rejected');
+        BrandModel::updateStagingItemStatus($itemId, 'rejected', $activeBrandId);
         setFlash('success', 'Candidate item rejected.');
         header("Location: " . BASE_PATH . "/?view=ingest");
         exit;
@@ -68,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
         $pending = BrandModel::getStagingItems($activeBrandId, 'pending');
         $count = 0;
         foreach ($pending as $item) {
-            if (BrandModel::commitStagingItem((int)$item['id'])) {
+            if (BrandModel::commitStagingItem((int)$item['id'], $activeBrandId, $activeWorkspaceId)) {
                 $count++;
             }
         }

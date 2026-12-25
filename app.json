@@ -1,0 +1,14 @@
+{
+  "app_slug": "house-rules",
+  "name": "House Rules",
+  "tagline": "AI-First Brand Guidelines, Romaniuk Distinctive Assets & MCP Server",
+  "category": "Unscrapable Insights",
+  "image_url": "assets/cards/house-rules.png",
+  "insight_text": "Companies spend six figures crafting a 120-page brand book PDF, then every human and AI tool ignores it and produces generic slop. Brand guidelines only work when they are structured, queryable, and piped directly into the tools where copy and visuals get made.",
+  "what_it_does": "Turns static brand guidelines into workspace-isolated, machine-readable brand context with Romaniuk Distinctive Asset grids, WCAG color pairings, Tone of Voice guardrails, Prompt Builder, REST API, and a live MCP server.",
+  "how_it_works": "Sign in via passwordless Magic Link to get a personal workspace (or join a team via invite code), structure or Gemini-ingest brand rules, and connect Claude, Cursor, or Antigravity directly to /house-rules/api/mcp.php.",
+  "version": "2.0.0",
+  "status": "live",
+  "github_link": "https://github.com/thescovells/house-rules",
+  "live_link": "https://scovell.xyz/house-rules/"
+}

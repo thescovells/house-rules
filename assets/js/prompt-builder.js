@@ -1,12 +1,14 @@
 /**
- * Brandy - Interactive Prompt Builder
+ * House Rules - Interactive Prompt Builder
  */
 
 class PromptBuilder {
     constructor(config) {
         this.brandUuid = config.brandUuid;
         this.brandId = config.brandId;
-        this.apiBase = config.apiBase || '/brandy/api/v1';
+        this.apiBase = config.apiBase || '/house-rules/api/v1';
+        this.apiKey = config.apiKey || '';
+        this.workspaceId = config.workspaceId || '';
 
         this.taskSelector = document.getElementById('prompt-task-select');
         this.customInstructions = document.getElementById('prompt-instructions');
@@ -29,7 +31,7 @@ class PromptBuilder {
         if (this.copyBtn) {
             this.copyBtn.addEventListener('click', () => {
                 const text = this.outputArea.value || this.outputArea.innerText;
-                BrandyApp.copyToClipboard(text, this.copyBtn);
+                HouseRulesApp.copyToClipboard(text, this.copyBtn);
             });
         }
 
@@ -42,12 +44,17 @@ class PromptBuilder {
     }
 
     async generate() {
+        if (!this.brandUuid) return;
         const task = this.taskSelector ? this.taskSelector.value : 'copywriting';
         const instructions = this.customInstructions ? this.customInstructions.value : '';
 
         try {
             const url = `${this.apiBase}/brand/${this.brandUuid}/context?task=${encodeURIComponent(task)}&instructions=${encodeURIComponent(instructions)}`;
-            const response = await fetch(url);
+            const headers = {};
+            if (this.apiKey) headers['Authorization'] = `Bearer ${this.apiKey}`;
+            if (this.workspaceId) headers['X-Workspace-Id'] = String(this.workspaceId);
+
+            const response = await fetch(url, { headers });
             const data = await response.json();
 
             if (data.status === 'success' && data.context) {

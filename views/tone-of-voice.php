@@ -1,13 +1,13 @@
 <?php
 /**
- * Brandy - Tone of Voice (ToV) Guidelines View
+ * House Rules - Tone of Voice (ToV) Guidelines View
  * Supports rich Personality Pillars (Title + Paragraph Description)
  */
 
 $pageTitle = 'Tone of Voice (ToV) & Copywriting Rules';
 
 // Handle Form Submissions
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf_token'] ?? '')) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['house_rules_csrf_token'] ?? '')) {
     $action = $_POST['action'] ?? '';
 
     if ($action === 'save_copy_guidelines') {

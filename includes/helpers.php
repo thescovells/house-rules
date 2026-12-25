@@ -1,6 +1,6 @@
 <?php
 /**
- * Brandy - Core Utility Functions
+ * House Rules - Core Utility Functions
  */
 
 require_once __DIR__ . '/../config.php';
@@ -23,40 +23,40 @@ function jsonResponse(array $data, int $statusCode = 200): void {
 }
 
 /**
- * CSRF Token Management (Isolated to Brandy session)
+ * CSRF Token Management (Isolated to House Rules session)
  */
 function getCsrfToken(): string {
-    if (empty($_SESSION['brandy_csrf_token'])) {
-        $_SESSION['brandy_csrf_token'] = bin2hex(random_bytes(32));
+    if (empty($_SESSION['house_rules_csrf_token'])) {
+        $_SESSION['house_rules_csrf_token'] = bin2hex(random_bytes(32));
     }
-    return $_SESSION['brandy_csrf_token'];
+    return $_SESSION['house_rules_csrf_token'];
 }
 
 function verifyCsrfToken(?string $token): bool {
-    if (!$token || empty($_SESSION['brandy_csrf_token'])) {
+    if (!$token || empty($_SESSION['house_rules_csrf_token'])) {
         return false;
     }
-    return hash_equals($_SESSION['brandy_csrf_token'], $token);
+    return hash_equals($_SESSION['house_rules_csrf_token'], $token);
 }
 
 function csrfInput(): string {
-    return '<input type="hidden" name="brandy_csrf_token" value="' . e(getCsrfToken()) . '">';
+    return '<input type="hidden" name="house_rules_csrf_token" value="' . e(getCsrfToken()) . '">';
 }
 
 /**
  * Flash messages
  */
 function setFlash(string $type, string $message): void {
-    $_SESSION['brandy_flash'] = [
+    $_SESSION['house_rules_flash'] = [
         'type' => $type, // success, error, warning, info
         'message' => $message
     ];
 }
 
 function getFlash(): ?array {
-    if (isset($_SESSION['brandy_flash'])) {
-        $flash = $_SESSION['brandy_flash'];
-        unset($_SESSION['brandy_flash']);
+    if (isset($_SESSION['house_rules_flash'])) {
+        $flash = $_SESSION['house_rules_flash'];
+        unset($_SESSION['house_rules_flash']);
         return $flash;
     }
     return null;
@@ -69,9 +69,11 @@ function renderMarkdown(?string $text): string {
     if (empty($text)) {
         return '';
     }
-    
+
+    $safe = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+
     // Convert headers
-    $html = preg_replace('/^### (.*$)/m', '<h4 class="text-sm font-semibold text-slate-200 mt-3 mb-1">$1</h4>', $text);
+    $html = preg_replace('/^### (.*$)/m', '<h4 class="text-sm font-semibold text-slate-200 mt-3 mb-1">$1</h4>', $safe);
     $html = preg_replace('/^## (.*$)/m', '<h3 class="text-base font-semibold text-slate-100 mt-4 mb-2">$1</h3>', $html);
     $html = preg_replace('/^# (.*$)/m', '<h2 class="text-lg font-bold text-white mt-4 mb-2">$1</h2>', $html);
 
@@ -102,7 +104,7 @@ function renderMarkdown(?string $text): string {
 }
 
 /**
- * Handle secure file upload within /brandy/uploads/
+ * Handle secure file upload within /house-rules/uploads/
  */
 function handleFileUpload(array $file, array $allowedExtensions = ['svg', 'png', 'jpg', 'jpeg', 'webp', 'pdf', 'json']): array {
     if (!isset($file['error']) || is_array($file['error'])) {
@@ -129,7 +131,7 @@ function handleFileUpload(array $file, array $allowedExtensions = ['svg', 'png',
     }
 
     // Generate unique safe filename
-    $safeName = 'brandy_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $extension;
+    $safeName = 'hr_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $extension;
     $destination = UPLOAD_DIR . '/' . $safeName;
 
     if (!move_uploaded_file($file['tmp_name'], $destination)) {

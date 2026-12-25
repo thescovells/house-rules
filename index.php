@@ -1,7 +1,7 @@
 <?php
 /**
- * Brandy - AI-First Brand Guidelines System
- * Front Controller & View Router
+ * House Rules - AI-First Brand Guidelines System
+ * Front Controller & View Router (Multi-Tenant Workspace Edition)
  */
 
 require_once __DIR__ . '/config.php';
@@ -9,10 +9,12 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/includes/helpers.php';
 require_once __DIR__ . '/includes/BrandModel.php';
 require_once __DIR__ . '/includes/AuthModel.php';
+require_once __DIR__ . '/includes/WorkspaceModel.php';
 
 // Check if database tables have been installed
 if (!DB::isInstalled()) {
-    header("Location: " . BASE_PATH . "/install.php");
+    http_response_code(503);
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>House Rules &bull; Setup Required</title></head><body style="font-family:sans-serif;background:#0b0f19;color:#e2e8f0;padding:3rem;text-align:center;"><h1>Database Schema Not Initialized</h1><p>Please import <code>schema.sql</code> into your MySQL database before using House Rules.</p></body></html>';
     exit;
 }
 
@@ -35,16 +37,83 @@ if ($view === 'login') {
 // All other views require authentication
 $currentUser = AuthModel::requireLogin();
 
-// Brand context resolution
-$allBrands = BrandModel::getAll();
-if (isset($_GET['switch_brand'])) {
-    $activeBrandId = (int)$_GET['switch_brand'];
-    $_SESSION['brandy_active_brand'] = $activeBrandId;
-} else {
-    $activeBrandId = (int)($_SESSION['brandy_active_brand'] ?? ($allBrands[0]['id'] ?? 1));
+// Handle Workspace Switch via GET
+if (isset($_GET['switch_workspace'])) {
+    $reqWsId = (int)$_GET['switch_workspace'];
+    if (WorkspaceModel::getUserMembership($reqWsId, (int)$currentUser['id'])) {
+        $_SESSION['house_rules_active_workspace'] = $reqWsId;
+        unset($_SESSION['house_rules_active_brand']);
+    }
+    $redirectView = preg_replace('/[^a-z0-9\-]/i', '', $_GET['view'] ?? 'dashboard');
+    header("Location: " . BASE_PATH . "/?view=" . ($redirectView ?: 'dashboard'));
+    exit;
 }
 
-$currentBrand = BrandModel::getById($activeBrandId) ?: ($allBrands[0] ?? null);
+// Handle Workspace Create / Join POST actions globally (accessible from header modal or settings)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['workspace_action'])) {
+    if (verifyCsrfToken($_POST['house_rules_csrf_token'] ?? '')) {
+        $wsAction = $_POST['workspace_action'];
+        if ($wsAction === 'create_workspace') {
+            $wsName = trim($_POST['workspace_name'] ?? '');
+            if ($wsName === '') {
+                setFlash('error', 'Workspace name is required.');
+            } else {
+                try {
+                    $newWs = WorkspaceModel::createWorkspace($wsName, (int)$currentUser['id'], true);
+                    $_SESSION['house_rules_active_workspace'] = (int)$newWs['id'];
+                    unset($_SESSION['house_rules_active_brand']);
+                    setFlash('success', "Workspace '{$newWs['name']}' created! Invite code: {$newWs['invite_code']}");
+                } catch (Exception $e) {
+                    setFlash('error', $e->getMessage());
+                }
+            }
+            header("Location: " . BASE_PATH . "/?view=" . urlencode($view));
+            exit;
+        }
+        if ($wsAction === 'join_workspace') {
+            $code = trim($_POST['invite_code'] ?? '');
+            try {
+                $joinedWs = WorkspaceModel::joinByInviteCode($code, (int)$currentUser['id']);
+                $_SESSION['house_rules_active_workspace'] = (int)$joinedWs['id'];
+                unset($_SESSION['house_rules_active_brand']);
+                setFlash('success', "Joined workspace '{$joinedWs['name']}'!");
+            } catch (Exception $e) {
+                setFlash('error', $e->getMessage());
+            }
+            header("Location: " . BASE_PATH . "/?view=" . urlencode($view));
+            exit;
+        }
+    } else {
+        setFlash('error', 'Invalid CSRF token. Please try again.');
+        header("Location: " . BASE_PATH . "/?view=" . urlencode($view));
+        exit;
+    }
+}
+
+// Workspace context resolution (auto-creates personal workspace if user has none)
+$requestedWsId = isset($_SESSION['house_rules_active_workspace']) ? (int)$_SESSION['house_rules_active_workspace'] : null;
+$currentWorkspace = WorkspaceModel::resolveActiveWorkspace($currentUser, $requestedWsId);
+$activeWorkspaceId = (int)$currentWorkspace['id'];
+$_SESSION['house_rules_active_workspace'] = $activeWorkspaceId;
+$userWorkspaces = WorkspaceModel::getUserWorkspaces((int)$currentUser['id']);
+$isWorkspaceAdmin = WorkspaceModel::isWorkspaceAdmin($activeWorkspaceId, (int)$currentUser['id']);
+
+// Brand context resolution (strictly scoped to active workspace)
+$allBrands = BrandModel::getAll($activeWorkspaceId);
+if (isset($_GET['switch_brand'])) {
+    $reqBrandId = (int)$_GET['switch_brand'];
+    if (BrandModel::getById($reqBrandId, $activeWorkspaceId)) {
+        $_SESSION['house_rules_active_brand'] = $reqBrandId;
+    }
+}
+
+$activeBrandId = (int)($_SESSION['house_rules_active_brand'] ?? ($allBrands[0]['id'] ?? 0));
+$currentBrand = $activeBrandId > 0 ? BrandModel::getById($activeBrandId, $activeWorkspaceId) : null;
+if (!$currentBrand && !empty($allBrands)) {
+    $currentBrand = $allBrands[0];
+    $activeBrandId = (int)$currentBrand['id'];
+    $_SESSION['house_rules_active_brand'] = $activeBrandId;
+}
 
 $allowedViews = [
     'dashboard' => __DIR__ . '/views/dashboard.php',
@@ -86,7 +155,7 @@ try {
     <html lang="en" class="h-full bg-slate-950 text-slate-100">
     <head>
         <meta charset="UTF-8">
-        <title>Brandy &bull; Application Error</title>
+        <title>House Rules &bull; Application Error</title>
         <script src="https://cdn.tailwindcss.com"></script>
     </head>
     <body class="h-full flex items-center justify-center p-6 bg-[#0b0f19]">
@@ -96,13 +165,9 @@ try {
                 <h2 class="text-lg font-bold text-white">Application Exception</h2>
             </div>
             <div class="p-4 rounded-xl bg-slate-950 text-xs font-mono text-rose-300 border border-slate-800 leading-relaxed overflow-x-auto">
-                <?php echo htmlspecialchars($e->getMessage()); ?>
-            </div>
-            <div class="text-xs text-slate-400">
-                File: <code class="text-slate-300"><?php echo htmlspecialchars(basename($e->getFile()) . ':' . $e->getLine()); ?></code>
+                <?php echo htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'); ?>
             </div>
             <div class="pt-3 flex gap-3">
-                <a href="<?php echo BASE_PATH; ?>/install.php" class="px-4 py-2 rounded-xl bg-slate-800 text-xs text-cyan-400 font-bold border border-slate-700">Check Database Installer &rarr;</a>
                 <a href="<?php echo BASE_PATH; ?>/" class="px-4 py-2 rounded-xl bg-cyan-500 text-xs text-slate-950 font-bold">Reload App</a>
             </div>
         </div>

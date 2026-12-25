@@ -1,10 +1,10 @@
 /**
- * Brandy - Core Application Client Scripts
- * Guardrail Enforcement: All web storage keys are strictly prefixed with 'brandy_'
+ * House Rules - Core Application Client Scripts
+ * Guardrail Enforcement: All web storage keys are strictly prefixed with 'house_rules_'
  */
 
-const BrandyApp = {
-    storagePrefix: 'brandy_',
+const HouseRulesApp = {
+    storagePrefix: 'house_rules_',
 
     getStorage(key, defaultVal = null) {
         try {
@@ -66,8 +66,7 @@ const BrandyApp = {
     },
 
     init() {
-        // Auto-dismiss alerts after 5 seconds
-        const flash = document.getElementById('brandy-flash-alert');
+        const flash = document.getElementById('house-rules-flash-alert');
         if (flash) {
             setTimeout(() => {
                 flash.style.opacity = '0';
@@ -77,6 +76,9 @@ const BrandyApp = {
     }
 };
 
+// Backwards-compatible alias
+const BrandyApp = HouseRulesApp;
+
 document.addEventListener('DOMContentLoaded', () => {
-    BrandyApp.init();
+    HouseRulesApp.init();
 });

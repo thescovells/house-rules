@@ -1,19 +1,22 @@
-# Brandy - Apache Routing & Security Configuration
+# House Rules - Apache Routing & Security Configuration
 Options -Indexes
 RewriteEngine On
-RewriteBase /brandy/
+RewriteBase /house-rules/
 
-# 1. Route /brandy/api/v1/mcp or /brandy/api/mcp to api/mcp.php
+# 1. Block hidden VCS, environment, and IDE directories
+RewriteRule (^|/)\.(git|env|vscode|agents)(/|$) - [F,L]
+
+# 2. Route /house-rules/api/v1/mcp or /house-rules/api/mcp to api/mcp.php
 RewriteRule ^api/(v1/)?mcp/?$ api/mcp.php [QSA,L]
 
-# 2. Route /brandy/api/v1/... to api/index.php
+# 3. Route /house-rules/api/v1/... to api/index.php
 RewriteRule ^api/v1/(.*)$ api/index.php [QSA,L]
 
-# 3. Block direct web access to internal directories
-RewriteRule ^(includes|cache|views)/ - [F,L]
+# 4. Block direct web access to internal directories
+RewriteRule ^(includes|cache|views|migrations)/ - [F,L]
 
-# 4. Prevent direct access to sensitive config, installer, SQL, docs, and dotfiles
-<FilesMatch "^(config(\.local|\.example)?\.php|db\.php|install\.php|.*\.(sql|md)|\..*)$">
+# 5. Prevent direct access to sensitive config, installer, SQL, docs, logs, and dotfiles
+<FilesMatch "^(config(\.local|\.example)?\.php|db\.php|install.*\.php|.*\.(sql|sqlite|sqlite3|md|log)|\..*)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -23,7 +26,14 @@ RewriteRule ^(includes|cache|views)/ - [F,L]
     </IfModule>
 </FilesMatch>
 
-# 5. Allow existing files and directories
+# 6. Security Headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# 7. Allow existing files and directories
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
 RewriteRule ^ - [L]

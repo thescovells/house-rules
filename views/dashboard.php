@@ -1,13 +1,13 @@
 <?php
 /**
- * Brandy - Brand Dashboard & System Primer
+ * House Rules - Brand Dashboard & System Primer
  */
 
 $pageTitle = ($currentBrand ? $currentBrand['name'] : 'Brand') . ' Overview';
 
 // Handle Brand Primer Updates
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'update_primer') {
-    if (verifyCsrfToken($_POST['brandy_csrf_token'] ?? '')) {
+    if (verifyCsrfToken($_POST['house_rules_csrf_token'] ?? '') && $activeBrandId > 0) {
         $name = trim($_POST['name'] ?? '');
         $tagline = trim($_POST['tagline'] ?? '');
         $type = $_POST['type'] ?? 'client';
@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             'type' => $type,
             'system_prompt_primer' => $primer,
             'competitor_watchouts' => $watchouts
-        ]);
+        ], $activeWorkspaceId);
 
         setFlash('success', 'Brand primer and competitor red lines updated!');
         header("Location: " . BASE_PATH . "/?view=dashboard");
@@ -28,10 +28,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
-$colors = BrandModel::getColors($activeBrandId);
-$typography = BrandModel::getTypography($activeBrandId);
-$distinctive = BrandModel::getDistinctiveAssets($activeBrandId);
-$logos = BrandModel::getLogos($activeBrandId);
+$colors = $activeBrandId > 0 ? BrandModel::getColors($activeBrandId) : [];
+$typography = $activeBrandId > 0 ? BrandModel::getTypography($activeBrandId) : [];
+$distinctive = $activeBrandId > 0 ? BrandModel::getDistinctiveAssets($activeBrandId) : [];
+$logos = $activeBrandId > 0 ? BrandModel::getLogos($activeBrandId) : [];
 
 include __DIR__ . '/header.php';
 ?>

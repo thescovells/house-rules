@@ -1,6 +1,6 @@
 <?php
 /**
- * Brandy - Multi-Agent Gemini Ingestion Engine
+ * House Rules - Multi-Agent Gemini Ingestion Engine
  * Orchestrates Document Parser, Visual Analyst, Copywriter, and Strategist agents
  */
 
@@ -12,9 +12,9 @@ class GeminiService {
     private string $apiKey;
     private string $model;
 
-    public function __construct(?string $apiKey = null, ?string $model = null) {
-        $this->apiKey = $apiKey ?: (DB::getSetting('gemini_api_key') ?: getenv('GEMINI_API_KEY') ?: '');
-        $this->model = $model ?: (DB::getSetting('gemini_model') ?: DEFAULT_GEMINI_MODEL);
+    public function __construct(?string $apiKey = null, ?string $model = null, ?int $workspaceId = null) {
+        $this->apiKey = $apiKey ?: (DB::getSetting('gemini_api_key', '', $workspaceId) ?: getenv('GEMINI_API_KEY') ?: '');
+        $this->model = $model ?: (DB::getSetting('gemini_model', DEFAULT_GEMINI_MODEL, $workspaceId) ?: DEFAULT_GEMINI_MODEL);
     }
 
     /**
@@ -105,7 +105,7 @@ class GeminiService {
         $fileData = base64_encode(file_get_contents($filePath));
 
         $prompt = <<<PROMPT
-You are "The Strategist", an expert multi-agent orchestrator for the Brandy Brand Guidelines System.
+You are "The Strategist", an expert multi-agent orchestrator for the House Rules Brand Guidelines System.
 Analyze the provided document/collateral and extract brand identity elements into clean, structured categories.
 
 Extract any available brand rules into an array of objects matching this exact structure:

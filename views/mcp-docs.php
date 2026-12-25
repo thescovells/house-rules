@@ -1,13 +1,13 @@
 <?php
 /**
- * Brandy - Model Context Protocol (MCP) & Agent API Documentation
+ * House Rules - Model Context Protocol (MCP) & Agent API Documentation
  */
 
 $pageTitle = 'MCP Server & Agent Integration Guide';
 
 $mcpEndpoint = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'scovell.xyz') . BASE_PATH . '/api/mcp.php';
 $restEndpoint = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'scovell.xyz') . BASE_PATH . '/api/v1';
-$userApiKey = $currentUser['api_key'] ?? 'brandy_sk_...';
+$userApiKey = $currentUser['api_key'] ?? 'hr_sk_...';
 
 include __DIR__ . '/header.php';
 ?>
@@ -28,7 +28,7 @@ include __DIR__ . '/header.php';
                     Model Context Protocol (MCP) Server
                 </h1>
                 <p class="text-xs md:text-sm text-slate-300 leading-relaxed">
-                    Brandy exposes a high-performance **Model Context Protocol (MCP)** server, allowing AI coding assistants (Claude Desktop, Cursor, Google Antigravity, and autonomous agent frameworks) to dynamically query real-time brand constraints, tone of voice pillars, competitor red lines, and visual assets during generation tasks.
+                    House Rules exposes a high-performance **Model Context Protocol (MCP)** server, allowing AI coding assistants (Claude Desktop, Cursor, Google Antigravity, and autonomous agent frameworks) to dynamically query real-time brand constraints, tone of voice pillars, competitor red lines, and visual assets during generation tasks.
                 </p>
             </div>
 
@@ -37,7 +37,7 @@ include __DIR__ . '/header.php';
                 <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Server Endpoint URL</span>
                 <div class="flex items-center gap-1.5">
                     <input type="text" readonly id="mcp-endpoint-input" value="<?php echo e($mcpEndpoint); ?>" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-cyan-400 font-mono text-[11px] select-all">
-                    <button onclick="BrandyApp.copyToClipboard(document.getElementById('mcp-endpoint-input').value, this)" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition flex-shrink-0">
+                    <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('mcp-endpoint-input').value, this)" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition flex-shrink-0">
                         Copy
                     </button>
                 </div>
@@ -66,7 +66,7 @@ include __DIR__ . '/header.php';
             <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider">Bearer API Key</label>
             <div class="flex items-center gap-2">
                 <input type="text" readonly id="user-apikey-display" value="<?php echo e($userApiKey); ?>" class="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-cyan-400 text-xs font-mono select-all">
-                <button onclick="BrandyApp.copyToClipboard(document.getElementById('user-apikey-display').value, this)" class="px-5 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition flex-shrink-0">
+                <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('user-apikey-display').value, this)" class="px-5 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition flex-shrink-0">
                     Copy Key
                 </button>
             </div>
@@ -103,14 +103,15 @@ include __DIR__ . '/header.php';
         <div id="tab-pane-claude" class="space-y-3 mcp-tab-pane">
             <div class="flex items-center justify-between text-xs">
                 <span class="text-slate-400">Add to <code class="text-slate-300">claude_desktop_config.json</code>:</span>
-                <button onclick="BrandyApp.copyToClipboard(document.getElementById('code-claude').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy JSON</button>
+                <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('code-claude').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy JSON</button>
             </div>
             <pre id="code-claude" class="p-4 bg-slate-950 rounded-2xl border border-slate-800 text-xs font-mono text-slate-300 leading-relaxed overflow-x-auto">{
   "mcpServers": {
-    "brandy": {
+    "house-rules": {
       "url": "<?php echo e($mcpEndpoint); ?>",
       "headers": {
-        "Authorization": "Bearer <?php echo e($userApiKey); ?>"
+        "Authorization": "Bearer <?php echo e($userApiKey); ?>",
+        "X-Workspace-Id": "<?php echo (int)($activeWorkspaceId ?? 1); ?>"
       }
     }
   }
@@ -121,14 +122,15 @@ include __DIR__ . '/header.php';
         <div id="tab-pane-cursor" class="space-y-3 mcp-tab-pane hidden">
             <div class="flex items-center justify-between text-xs">
                 <span class="text-slate-400">Add to Cursor MCP Settings or <code class="text-slate-300">.cursor/mcp.json</code>:</span>
-                <button onclick="BrandyApp.copyToClipboard(document.getElementById('code-cursor').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy JSON</button>
+                <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('code-cursor').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy JSON</button>
             </div>
             <pre id="code-cursor" class="p-4 bg-slate-950 rounded-2xl border border-slate-800 text-xs font-mono text-slate-300 leading-relaxed overflow-x-auto">{
   "mcpServers": {
-    "brandy": {
+    "house-rules": {
       "url": "<?php echo e($mcpEndpoint); ?>",
       "headers": {
-        "Authorization": "Bearer <?php echo e($userApiKey); ?>"
+        "Authorization": "Bearer <?php echo e($userApiKey); ?>",
+        "X-Workspace-Id": "<?php echo (int)($activeWorkspaceId ?? 1); ?>"
       }
     }
   }
@@ -139,15 +141,16 @@ include __DIR__ . '/header.php';
         <div id="tab-pane-antigravity" class="space-y-3 mcp-tab-pane hidden">
             <div class="flex items-center justify-between text-xs">
                 <span class="text-slate-400">Add to your project's <code class="text-slate-300">antigravity.json</code> MCP definition:</span>
-                <button onclick="BrandyApp.copyToClipboard(document.getElementById('code-antigravity').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy JSON</button>
+                <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('code-antigravity').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy JSON</button>
             </div>
             <pre id="code-antigravity" class="p-4 bg-slate-950 rounded-2xl border border-slate-800 text-xs font-mono text-slate-300 leading-relaxed overflow-x-auto">{
   "servers": {
-    "brandy": {
+    "house-rules": {
       "type": "http",
       "url": "<?php echo e($mcpEndpoint); ?>",
       "headers": {
-        "Authorization": "Bearer <?php echo e($userApiKey); ?>"
+        "Authorization": "Bearer <?php echo e($userApiKey); ?>",
+        "X-Workspace-Id": "<?php echo (int)($activeWorkspaceId ?? 1); ?>"
       }
     }
   }
@@ -157,12 +160,12 @@ include __DIR__ . '/header.php';
         <!-- Tab 4: Python -->
         <div id="tab-pane-python" class="space-y-3 mcp-tab-pane hidden">
             <div class="flex items-center justify-between text-xs">
-                <span class="text-slate-400">Query Brandy guidelines in Python:</span>
-                <button onclick="BrandyApp.copyToClipboard(document.getElementById('code-python').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy Code</button>
+                <span class="text-slate-400">Query House Rules guidelines in Python:</span>
+                <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('code-python').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy Code</button>
             </div>
             <pre id="code-python" class="p-4 bg-slate-950 rounded-2xl border border-slate-800 text-xs font-mono text-slate-300 leading-relaxed overflow-x-auto">import requests
 
-BRANDY_MCP_URL = "<?php echo e($mcpEndpoint); ?>"
+HOUSE_RULES_MCP_URL = "<?php echo e($mcpEndpoint); ?>"
 API_KEY = "<?php echo e($userApiKey); ?>"
 
 payload = {
@@ -180,7 +183,7 @@ payload = {
 }
 
 response = requests.post(
-    BRANDY_MCP_URL,
+    HOUSE_RULES_MCP_URL,
     headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"},
     json=payload
 )
@@ -192,7 +195,7 @@ print(response.json()["result"]["content"][0]["text"])</pre>
         <div id="tab-pane-curl" class="space-y-3 mcp-tab-pane hidden">
             <div class="flex items-center justify-between text-xs">
                 <span class="text-slate-400">Direct JSON-RPC cURL call:</span>
-                <button onclick="BrandyApp.copyToClipboard(document.getElementById('code-curl').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy cURL</button>
+                <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('code-curl').innerText, this)" class="text-cyan-400 hover:underline font-bold">Copy cURL</button>
             </div>
             <pre id="code-curl" class="p-4 bg-slate-950 rounded-2xl border border-slate-800 text-xs font-mono text-slate-300 leading-relaxed overflow-x-auto">curl -X POST "<?php echo e($mcpEndpoint); ?>" \
   -H "Authorization: Bearer <?php echo e($userApiKey); ?>" \
@@ -418,7 +421,8 @@ async function runLiveMcpTest() {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': 'Bearer <?php echo e($userApiKey); ?>'
+                'Authorization': 'Bearer <?php echo e($userApiKey); ?>',
+                'X-Workspace-Id': '<?php echo (int)($activeWorkspaceId ?? 1); ?>'
             },
             body: JSON.stringify(payload)
         });

@@ -1,28 +1,29 @@
 <?php
 /**
- * Brandy - Settings & System Configuration
- * Tiered Access:
- * - Master Admin: Create/delete brands completely, delete users, edit Gemini API keys, manage team roles
+ * House Rules - Workspace & System Configuration
+ * Multi-tenant workspace isolation:
+ * - Workspace Owner/Admin: Create/delete brands, edit workspace Gemini API keys, manage workspace members & invite code
  * - Members: View & edit brand guidelines, view/regenerate personal API key
  */
 
-$pageTitle = 'Settings & Team Integration';
+$pageTitle = 'Workspace & Settings';
 
 require_once __DIR__ . '/../includes/GeminiService.php';
 require_once __DIR__ . '/../includes/AuthModel.php';
+require_once __DIR__ . '/../includes/WorkspaceModel.php';
 
-$gemini = new GeminiService();
+$gemini = new GeminiService(null, null, $activeWorkspaceId);
 $apiTestResult = null;
-$isAdmin = AuthModel::isAdmin($currentUser);
+$isAdmin = $isWorkspaceAdmin;
 
 // Handle Form Submissions
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf_token'] ?? '')) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['house_rules_csrf_token'] ?? '')) {
     $action = $_POST['action'] ?? '';
 
-    // 1. Save Gemini Settings (Master Admin Only)
+    // 1. Save Gemini Settings (Workspace Admin Only)
     if ($action === 'save_gemini_settings') {
         if (!$isAdmin) {
-            setFlash('error', 'Unauthorized: Master Admin privileges required to update AI settings.');
+            setFlash('error', 'Unauthorized: Workspace Admin privileges required to update AI settings.');
             header("Location: " . BASE_PATH . "/?view=settings");
             exit;
         }
@@ -30,18 +31,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
         $apiKey = trim($_POST['gemini_api_key'] ?? '');
         $model = trim($_POST['gemini_model'] ?? DEFAULT_GEMINI_MODEL);
 
-        DB::setSetting('gemini_api_key', $apiKey);
-        DB::setSetting('gemini_model', $model);
+        DB::setSetting('gemini_api_key', $apiKey, $activeWorkspaceId);
+        DB::setSetting('gemini_model', $model, $activeWorkspaceId);
 
-        setFlash('success', 'Gemini API settings saved!');
+        setFlash('success', 'Workspace Gemini API settings saved!');
         header("Location: " . BASE_PATH . "/?view=settings");
         exit;
     }
 
-    // 2. Test Gemini API (Master Admin Only)
+    // 2. Test Gemini API (Workspace Admin Only)
     if ($action === 'test_gemini') {
         if (!$isAdmin) {
-            setFlash('error', 'Unauthorized: Master Admin privileges required.');
+            setFlash('error', 'Unauthorized: Workspace Admin privileges required.');
             header("Location: " . BASE_PATH . "/?view=settings");
             exit;
         }
@@ -57,10 +58,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
         exit;
     }
 
-    // 4. Create New Brand (Master Admin Only)
+    // 4. Regenerate Workspace Invite Code (Workspace Admin Only)
+    if ($action === 'regenerate_invite_code') {
+        if (!$isAdmin) {
+            setFlash('error', 'Unauthorized: Workspace Admin privileges required.');
+            header("Location: " . BASE_PATH . "/?view=settings");
+            exit;
+        }
+        $newCode = WorkspaceModel::regenerateInviteCode($activeWorkspaceId);
+        setFlash('success', "Workspace invite code regenerated: {$newCode}");
+        header("Location: " . BASE_PATH . "/?view=settings");
+        exit;
+    }
+
+    // 5. Create New Brand (Workspace Admin Only)
     if ($action === 'create_brand') {
         if (!$isAdmin) {
-            setFlash('error', 'Unauthorized: Only Master Admins can create new brand profiles.');
+            setFlash('error', 'Unauthorized: Only Workspace Admins can create new brand profiles.');
             header("Location: " . BASE_PATH . "/?view=settings");
             exit;
         }
@@ -76,9 +90,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
                 'type' => $type,
                 'system_prompt_primer' => "You are generating content and assets for {$name}.",
                 'competitor_watchouts' => "### Competitor Constraints\n- Explicitly avoid competitor-owned colors and catchphrases."
-            ]);
+            ], $activeWorkspaceId);
 
-            $_SESSION['brandy_active_brand'] = $newId;
+            $_SESSION['house_rules_active_brand'] = $newId;
             setFlash('success', "New brand '{$name}' created successfully!");
             header("Location: " . BASE_PATH . "/?view=dashboard");
             exit;
@@ -87,34 +101,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
         }
     }
 
-    // 5. Delete Brand Completely (Master Admin Only)
+    // 6. Delete Brand Completely (Workspace Admin Only)
     if ($action === 'delete_brand') {
         if (!$isAdmin) {
-            setFlash('error', 'Unauthorized: Only Master Admins can delete brand profiles.');
+            setFlash('error', 'Unauthorized: Only Workspace Admins can delete brand profiles.');
             header("Location: " . BASE_PATH . "/?view=settings");
             exit;
         }
 
         $delId = (int)$_POST['brand_id'];
-        $brandToDelete = BrandModel::getById($delId);
-        $brandName = $brandToDelete ? $brandToDelete['name'] : "#$delId";
-
-        BrandModel::deleteBrand($delId);
-        $remaining = BrandModel::getAll();
-        if (!empty($remaining)) {
-            $_SESSION['brandy_active_brand'] = $remaining[0]['id'];
-        } else {
-            unset($_SESSION['brandy_active_brand']);
+        $brandToDelete = BrandModel::getById($delId, $activeWorkspaceId);
+        if ($brandToDelete) {
+            $brandName = $brandToDelete['name'];
+            BrandModel::deleteBrand($delId, $activeWorkspaceId);
+            $remaining = BrandModel::getAll($activeWorkspaceId);
+            if (!empty($remaining)) {
+                $_SESSION['house_rules_active_brand'] = $remaining[0]['id'];
+            } else {
+                unset($_SESSION['house_rules_active_brand']);
+            }
+            setFlash('success', "Brand profile '{$brandName}' and all associated assets have been deleted.");
         }
-        setFlash('success', "Brand profile '{$brandName}' and all associated assets have been completely deleted.");
         header("Location: " . BASE_PATH . "/?view=settings");
         exit;
     }
 
-    // 6. Update User Role (Master Admin Only)
-    if ($action === 'update_user_role') {
+    // 7. Update Workspace Member Role (Workspace Admin Only)
+    if ($action === 'update_member_role') {
         if (!$isAdmin) {
-            setFlash('error', 'Unauthorized: Master Admin privileges required to manage roles.');
+            setFlash('error', 'Unauthorized: Workspace Admin privileges required to manage roles.');
             header("Location: " . BASE_PATH . "/?view=settings");
             exit;
         }
@@ -123,8 +138,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
         $newRole = $_POST['role'] ?? 'member';
 
         try {
-            AuthModel::updateUserRole($targetUserId, $newRole);
-            setFlash('success', 'User permissions updated successfully.');
+            WorkspaceModel::updateMemberRole($activeWorkspaceId, $targetUserId, $newRole);
+            setFlash('success', 'Workspace member permissions updated.');
         } catch (Exception $e) {
             setFlash('error', $e->getMessage());
         }
@@ -132,31 +147,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
         exit;
     }
 
-    // 7. Delete User (Master Admin Only)
-    if ($action === 'delete_user') {
+    // 8. Remove Member from Workspace (Workspace Admin Only)
+    if ($action === 'remove_member') {
         if (!$isAdmin) {
-            setFlash('error', 'Unauthorized: Master Admin privileges required to delete users.');
+            setFlash('error', 'Unauthorized: Workspace Admin privileges required to remove members.');
             header("Location: " . BASE_PATH . "/?view=settings");
             exit;
         }
 
         $delUserId = (int)$_POST['user_id'];
         if ($delUserId === (int)($currentUser['id'] ?? 0)) {
-            setFlash('error', 'You cannot delete your own active user account.');
+            setFlash('error', 'You cannot remove yourself from the active workspace.');
         } else {
             try {
-                $targetUser = AuthModel::getUserById($delUserId);
-                if ($targetUser && $targetUser['role'] === 'admin') {
-                    $pdo = DB::getConnection();
-                    $stmt = $pdo->query("SELECT COUNT(*) as c FROM " . DB_PREFIX . "users WHERE role = 'admin'");
-                    if ((int)$stmt->fetch()['c'] <= 1) {
-                        throw new Exception("Cannot delete the only remaining Master Admin.");
-                    }
-                }
-                $pdo = DB::getConnection();
-                $stmt = $pdo->prepare("DELETE FROM " . DB_PREFIX . "users WHERE id = ?");
-                $stmt->execute([$delUserId]);
-                setFlash('success', "User " . ($targetUser['email'] ?? '') . " has been deleted.");
+                WorkspaceModel::removeMember($activeWorkspaceId, $delUserId);
+                setFlash('success', 'Member removed from workspace.');
             } catch (Exception $e) {
                 setFlash('error', $e->getMessage());
             }
@@ -166,39 +171,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf
     }
 }
 
-$geminiKey = DB::getSetting('gemini_api_key', '');
-$geminiModel = DB::getSetting('gemini_model', DEFAULT_GEMINI_MODEL);
-$allBrands = BrandModel::getAll();
-$allUsers = AuthModel::getAllUsers();
+$geminiKey = DB::getSetting('gemini_api_key', '', $activeWorkspaceId);
+$geminiModel = DB::getSetting('gemini_model', DEFAULT_GEMINI_MODEL, $activeWorkspaceId);
+$allBrands = BrandModel::getAll($activeWorkspaceId);
+$workspaceMembers = WorkspaceModel::getWorkspaceMembers($activeWorkspaceId);
+$currentWorkspace = WorkspaceModel::getWorkspaceById($activeWorkspaceId);
+$myMembership = WorkspaceModel::getUserMembership($activeWorkspaceId, (int)$currentUser['id']);
+$myRole = $myMembership['role'] ?? 'member';
 
 include __DIR__ . '/header.php';
 ?>
 
 <div class="space-y-8 max-w-5xl">
 
-    <!-- User Profile & Role Banner -->
-    <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-xl space-y-4">
+    <!-- Workspace & Role Banner -->
+    <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-xl space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div class="flex items-center space-x-3">
                 <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-cyan-500/20">
-                    👤
+                    🏢
                 </div>
                 <div>
                     <div class="flex items-center space-x-2">
-                        <h2 class="text-base font-bold text-white"><?php echo e($currentUser['name'] ?: $currentUser['email']); ?></h2>
+                        <h2 class="text-base font-bold text-white"><?php echo e($currentWorkspace['name'] ?? 'Workspace'); ?></h2>
                         <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono <?php echo $isAdmin ? 'bg-indigo-950 text-indigo-300 border border-indigo-800' : 'bg-emerald-950 text-emerald-300 border border-emerald-800'; ?>">
-                            <?php echo $isAdmin ? 'Master Admin' : 'Guidelines Editor (Member)'; ?>
+                            <?php echo e(ucfirst($myRole)); ?>
                         </span>
                     </div>
-                    <p class="text-xs text-slate-400 font-mono"><?php echo e($currentUser['email']); ?></p>
+                    <p class="text-xs text-slate-400 font-mono">Workspace #<?php echo $activeWorkspaceId; ?> &bull; <?php echo e($currentUser['email']); ?></p>
                 </div>
             </div>
-            
-            <div class="text-xs text-slate-400">
+
+            <div class="flex items-center gap-2">
+                <div class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2">
+                    <span class="text-[10px] uppercase font-bold text-slate-500">Invite Code:</span>
+                    <code class="text-xs font-mono text-cyan-400"><?php echo e($currentWorkspace['invite_code'] ?? ''); ?></code>
+                    <button type="button" onclick="HouseRulesApp.copyToClipboard('<?php echo e($currentWorkspace['invite_code'] ?? ''); ?>', this)" class="text-[11px] text-cyan-400 hover:underline font-bold">Copy</button>
+                </div>
                 <?php if ($isAdmin): ?>
-                    <span class="text-indigo-400 font-medium">Full Permissions: Brand Creation, Deletion, Settings, Team Management</span>
-                <?php else: ?>
-                    <span class="text-emerald-400 font-medium">Permissions: View & Edit All Guidelines, Use Ingest & Prompts</span>
+                    <form method="POST" onsubmit="return confirm('Regenerate workspace invite code? The previous code will stop working.');">
+                        <?php echo csrfInput(); ?>
+                        <input type="hidden" name="action" value="regenerate_invite_code">
+                        <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 border border-slate-700 transition">Rotate</button>
+                    </form>
                 <?php endif; ?>
             </div>
         </div>
@@ -212,8 +227,8 @@ include __DIR__ . '/header.php';
                     🔑
                 </div>
                 <div>
-                    <h2 class="text-lg font-bold text-white">Your Agent API Key (REST & MCP Access)</h2>
-                    <p class="text-xs text-slate-400">Use this key to authenticate Claude Desktop, Cursor, or autonomous agents.</p>
+                    <h2 class="text-lg font-bold text-white">Your Agent API Key (REST &amp; MCP Access)</h2>
+                    <p class="text-xs text-slate-400">Scoped strictly to your workspace memberships. Pass <code class="text-cyan-400">X-Workspace-Id: <?php echo $activeWorkspaceId; ?></code> to target this workspace.</p>
                 </div>
             </div>
             <form method="POST" onsubmit="return confirm('Regenerate your API key? Any existing agent configurations using the old key will need to be updated.');">
@@ -229,7 +244,7 @@ include __DIR__ . '/header.php';
             <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider">Your Active API Key</label>
             <div class="flex items-center gap-2">
                 <input type="text" readonly id="settings-apikey-input" value="<?php echo e($currentUser['api_key'] ?? ''); ?>" class="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-cyan-400 text-xs font-mono select-all">
-                <button onclick="BrandyApp.copyToClipboard(document.getElementById('settings-apikey-input').value, this)" class="px-5 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition flex-shrink-0">
+                <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('settings-apikey-input').value, this)" class="px-5 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition flex-shrink-0">
                     Copy Key
                 </button>
             </div>
@@ -239,14 +254,15 @@ include __DIR__ . '/header.php';
         <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-white font-mono uppercase">Claude Desktop / Cursor MCP Configuration:</span>
-                <button onclick="BrandyApp.copyToClipboard(document.getElementById('mcp-config-json').innerText, this)" class="text-xs text-cyan-400 hover:underline">Copy Config JSON</button>
+                <button onclick="HouseRulesApp.copyToClipboard(document.getElementById('mcp-config-json').innerText, this)" class="text-xs text-cyan-400 hover:underline">Copy Config JSON</button>
             </div>
             <pre id="mcp-config-json" class="p-3 bg-slate-900 rounded-xl border border-slate-800 text-[11px] font-mono text-slate-300 leading-relaxed overflow-x-auto">{
   "mcpServers": {
-    "brandy": {
+    "house-rules": {
       "url": "https://scovell.xyz<?php echo BASE_PATH; ?>/api/mcp.php",
       "headers": {
-        "Authorization": "Bearer <?php echo e($currentUser['api_key'] ?? 'brandy_sk_...'); ?>"
+        "Authorization": "Bearer <?php echo e($currentUser['api_key'] ?? 'hr_sk_...'); ?>",
+        "X-Workspace-Id": "<?php echo $activeWorkspaceId; ?>"
       }
     }
   }
@@ -254,7 +270,7 @@ include __DIR__ . '/header.php';
         </div>
     </div>
 
-    <!-- Gemini AI Configuration (Master Admin Only, or Read-Only for Members) -->
+    <!-- Gemini AI Configuration (Workspace Admin Only) -->
     <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-xl space-y-6">
         <div class="flex items-center justify-between border-b border-slate-800 pb-4">
             <div class="flex items-center space-x-3">
@@ -262,8 +278,8 @@ include __DIR__ . '/header.php';
                     AI
                 </div>
                 <div>
-                    <h2 class="text-lg font-bold text-white">Google Gemini Ingestion Model & API Key</h2>
-                    <p class="text-xs text-slate-400">Powers multi-agent document and PDF guideline parsing.</p>
+                    <h2 class="text-lg font-bold text-white">Workspace Google Gemini Model &amp; API Key</h2>
+                    <p class="text-xs text-slate-400">Powers multi-agent document and PDF guideline parsing for this workspace.</p>
                 </div>
             </div>
             <?php if ($isAdmin): ?>
@@ -278,7 +294,7 @@ include __DIR__ . '/header.php';
                 <?php endif; ?>
             <?php else: ?>
                 <span class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-slate-800 text-slate-400 border border-slate-700">
-                    Managed by Master Admin
+                    Managed by Workspace Admin
                 </span>
             <?php endif; ?>
         </div>
@@ -302,11 +318,11 @@ include __DIR__ . '/header.php';
                     <div>
                         <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">Gemini Model</label>
                         <select name="gemini_model" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 text-xs focus:ring-2 focus:ring-cyan-500 focus:outline-none">
-                            <option value="gemini-3.7-flash" <?php echo $geminiModel === 'gemini-3.7-flash' ? 'selected' : ''; ?>>Gemini 3.7 Flash (Recommended • Agentic Workflows)</option>
-                            <option value="gemini-3.5-flash" <?php echo $geminiModel === 'gemini-3.5-flash' ? 'selected' : ''; ?>>Gemini 3.5 Flash (Ultra Fast & Cost-Efficient)</option>
-                            <option value="gemini-3.1-pro" <?php echo $geminiModel === 'gemini-3.1-pro' ? 'selected' : ''; ?>>Gemini 3.1 Pro (Deep Multimodal Reasoning)</option>
-                            <option value="gemini-2.5-pro" <?php echo $geminiModel === 'gemini-2.5-pro' ? 'selected' : ''; ?>>Gemini 2.5 Pro (Deep Reasoning Fallback)</option>
-                            <option value="gemini-2.5-flash" <?php echo $geminiModel === 'gemini-2.5-flash' ? 'selected' : ''; ?>>Gemini 2.5 Flash (Stable Fallback)</option>
+                            <option value="gemini-3.7-flash" <?php echo $geminiModel === 'gemini-3.7-flash' ? 'selected' : ''; ?>>Gemini 3.7 Flash (Recommended)</option>
+                            <option value="gemini-3.5-flash" <?php echo $geminiModel === 'gemini-3.5-flash' ? 'selected' : ''; ?>>Gemini 3.5 Flash</option>
+                            <option value="gemini-3.1-pro" <?php echo $geminiModel === 'gemini-3.1-pro' ? 'selected' : ''; ?>>Gemini 3.1 Pro</option>
+                            <option value="gemini-2.5-pro" <?php echo $geminiModel === 'gemini-2.5-pro' ? 'selected' : ''; ?>>Gemini 2.5 Pro</option>
+                            <option value="gemini-2.5-flash" <?php echo $geminiModel === 'gemini-2.5-flash' ? 'selected' : ''; ?>>Gemini 2.5 Flash</option>
                         </select>
                     </div>
                 </div>
@@ -337,12 +353,12 @@ include __DIR__ . '/header.php';
         <?php endif; ?>
     </div>
 
-    <!-- Brand Profile Management -->
+    <!-- Brand Profile Management (Workspace-Scoped) -->
     <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-xl space-y-6">
         <div class="flex items-center justify-between border-b border-slate-800 pb-4">
             <div>
-                <h2 class="text-lg font-bold text-white">Brand Profiles</h2>
-                <p class="text-xs text-slate-400">Manage multiple client and agency brand profiles in this instance.</p>
+                <h2 class="text-lg font-bold text-white">Workspace Brand Profiles</h2>
+                <p class="text-xs text-slate-400">Manage client and agency brand profiles isolated to <?php echo e($currentWorkspace['name'] ?? 'this workspace'); ?>.</p>
             </div>
             <?php if ($isAdmin): ?>
                 <button onclick="document.getElementById('new-brand-modal').classList.remove('hidden')" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition flex items-center gap-1.5 shadow-md shadow-cyan-500/20">
@@ -353,8 +369,8 @@ include __DIR__ . '/header.php';
         </div>
 
         <div class="divide-y divide-slate-800">
-            <?php foreach ($allBrands as $b): 
-                $isCurrent = ($b['id'] == $activeBrandId);
+            <?php foreach ($allBrands as $b):
+                $isCurrent = ((int)$b['id'] === $activeBrandId);
             ?>
                 <div class="py-4 flex items-center justify-between">
                     <div>
@@ -372,13 +388,13 @@ include __DIR__ . '/header.php';
 
                     <div class="flex items-center gap-3">
                         <?php if (!$isCurrent): ?>
-                            <a href="<?php echo BASE_PATH; ?>/?switch_brand=<?php echo $b['id']; ?>" class="text-xs text-cyan-400 hover:underline">Switch to Brand</a>
+                            <a href="<?php echo BASE_PATH; ?>/?switch_brand=<?php echo (int)$b['id']; ?>" class="text-xs text-cyan-400 hover:underline">Switch to Brand</a>
                         <?php endif; ?>
                         <?php if ($isAdmin): ?>
-                            <form method="POST" onsubmit="return confirm('Completely delete brand profile <?php echo addslashes($b['name']); ?> and ALL associated colors, logos, typography, assets, and guidelines? This action cannot be undone.');">
+                            <form method="POST" onsubmit="return confirm('Completely delete brand profile <?php echo addslashes($b['name']); ?> and ALL associated assets? This action cannot be undone.');">
                                 <?php echo csrfInput(); ?>
                                 <input type="hidden" name="action" value="delete_brand">
-                                <input type="hidden" name="brand_id" value="<?php echo $b['id']; ?>">
+                                <input type="hidden" name="brand_id" value="<?php echo (int)$b['id']; ?>">
                                 <button type="submit" class="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-800/80 text-rose-300 text-xs transition">
                                     Delete Brand
                                 </button>
@@ -390,20 +406,20 @@ include __DIR__ . '/header.php';
         </div>
     </div>
 
-    <!-- Authorized OMC Team & Roles (Master Admin View) -->
-    <?php if (!empty($allUsers)): ?>
+    <!-- Workspace Team & Roles -->
+    <?php if (!empty($workspaceMembers)): ?>
         <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-xl space-y-4">
             <div class="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>
-                    <h2 class="text-base font-bold text-white">Team Management &amp; User Accounts</h2>
-                    <p class="text-xs text-slate-400">Master Admins manage settings; Members view and edit brand guidelines.</p>
+                    <h2 class="text-base font-bold text-white">Workspace Members &amp; Roles</h2>
+                    <p class="text-xs text-slate-400">Share your invite code (<code class="text-cyan-400"><?php echo e($currentWorkspace['invite_code'] ?? ''); ?></code>) so teammates can join this workspace.</p>
                 </div>
-                <span class="text-xs font-mono text-cyan-400"><?php echo count($allUsers); ?> Users</span>
+                <span class="text-xs font-mono text-cyan-400"><?php echo count($workspaceMembers); ?> Members</span>
             </div>
 
             <div class="divide-y divide-slate-800 text-xs">
-                <?php foreach ($allUsers as $u): 
-                    $isSelf = ($u['id'] == ($currentUser['id'] ?? 0));
+                <?php foreach ($workspaceMembers as $u):
+                    $isSelf = ((int)$u['id'] === (int)($currentUser['id'] ?? 0));
                 ?>
                     <div class="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
@@ -411,7 +427,7 @@ include __DIR__ . '/header.php';
                                 <span class="font-bold text-white"><?php echo e($u['name'] ?: $u['email']); ?></span>
                                 <span class="text-slate-400 font-mono">(<?php echo e($u['email']); ?>)</span>
                                 <?php if ($isSelf): ?>
-                                    <span class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-cyan-400 font-mono">You</span>
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-cyan-400 font-mono">You</span>
                                 <?php endif; ?>
                             </div>
                             <span class="text-[10px] text-slate-500 block mt-0.5">Last active: <?php echo e($u['last_login_at'] ?? 'Never'); ?></span>
@@ -421,25 +437,26 @@ include __DIR__ . '/header.php';
                             <?php if ($isAdmin && !$isSelf): ?>
                                 <form method="POST" class="flex items-center gap-2">
                                     <?php echo csrfInput(); ?>
-                                    <input type="hidden" name="action" value="update_user_role">
-                                    <input type="hidden" name="user_id" value="<?php echo $u['id']; ?>">
+                                    <input type="hidden" name="action" value="update_member_role">
+                                    <input type="hidden" name="user_id" value="<?php echo (int)$u['id']; ?>">
                                     <select name="role" onchange="this.form.submit()" class="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-300 font-mono focus:ring-1 focus:ring-cyan-500">
                                         <option value="member" <?php echo $u['role'] === 'member' ? 'selected' : ''; ?>>Editor (Member)</option>
-                                        <option value="admin" <?php echo $u['role'] === 'admin' ? 'selected' : ''; ?>>Master Admin</option>
+                                        <option value="admin" <?php echo $u['role'] === 'admin' ? 'selected' : ''; ?>>Workspace Admin</option>
+                                        <option value="owner" <?php echo $u['role'] === 'owner' ? 'selected' : ''; ?>>Workspace Owner</option>
                                     </select>
                                 </form>
 
-                                <form method="POST" onsubmit="return confirm('Delete user <?php echo addslashes($u['email']); ?> and revoke their API key?');">
+                                <form method="POST" onsubmit="return confirm('Remove <?php echo addslashes($u['email']); ?> from this workspace?');">
                                     <?php echo csrfInput(); ?>
-                                    <input type="hidden" name="action" value="delete_user">
-                                    <input type="hidden" name="user_id" value="<?php echo $u['id']; ?>">
-                                    <button type="submit" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 transition" title="Delete User">
+                                    <input type="hidden" name="action" value="remove_member">
+                                    <input type="hidden" name="user_id" value="<?php echo (int)$u['id']; ?>">
+                                    <button type="submit" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 transition" title="Remove Member">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                     </button>
                                 </form>
                             <?php else: ?>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-mono uppercase <?php echo $u['role'] === 'admin' ? 'bg-indigo-950 text-indigo-300 border border-indigo-800' : 'bg-emerald-950 text-emerald-300 border border-emerald-800'; ?>">
-                                    <?php echo $u['role'] === 'admin' ? 'Master Admin' : 'Editor (Member)'; ?>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-mono uppercase <?php echo in_array($u['role'], ['owner', 'admin'], true) ? 'bg-indigo-950 text-indigo-300 border border-indigo-800' : 'bg-emerald-950 text-emerald-300 border border-emerald-800'; ?>">
+                                    <?php echo e(ucfirst($u['role'])); ?>
                                 </span>
                             <?php endif; ?>
                         </div>
@@ -451,7 +468,7 @@ include __DIR__ . '/header.php';
 
 </div>
 
-<!-- Modal: Create New Brand (Master Admin Only) -->
+<!-- Modal: Create New Brand (Workspace Admin Only) -->
 <?php if ($isAdmin): ?>
     <div id="new-brand-modal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">

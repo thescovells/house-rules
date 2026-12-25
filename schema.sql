@@ -1,7 +1,7 @@
 -- ==========================================================
--- Brandy - AI-First Brand Guidelines System Database Schema
+-- House Rules - AI-First Brand Guidelines System Database Schema
 -- Database: MySQL 8.0+ / MariaDB 10.4+ (InnoDB, utf8mb4)
--- Table Prefix: brandy_
+-- Table Prefix: brandy_ (preserved for live table compatibility)
 -- ==========================================================
 
 SET NAMES utf8mb4;
@@ -14,15 +14,39 @@ CREATE TABLE IF NOT EXISTS `brandy_users` (
   `name` VARCHAR(255) NULL,
   `role` ENUM('admin', 'member') NOT NULL DEFAULT 'member',
   `api_key` VARCHAR(64) NOT NULL UNIQUE,
+  `magic_token` VARCHAR(64) NULL,
+  `magic_token_expires` DATETIME NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `last_login_at` TIMESTAMP NULL,
   INDEX `idx_users_email` (`email`),
   INDEX `idx_users_apikey` (`api_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 1. Brands Table (Root)
+-- 0b. Workspaces (Multi-Tenant Isolation Root)
+CREATE TABLE IF NOT EXISTS `brandy_workspaces` (
+  `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `name` VARCHAR(150) NOT NULL,
+  `slug` VARCHAR(150) NOT NULL UNIQUE,
+  `invite_code` VARCHAR(32) NOT NULL UNIQUE,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 0c. Workspace Memberships
+CREATE TABLE IF NOT EXISTS `brandy_workspace_members` (
+  `workspace_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  `role` ENUM('owner', 'admin', 'member') NOT NULL DEFAULT 'member',
+  `joined_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`workspace_id`, `user_id`),
+  INDEX `idx_ws_members_user` (`user_id`),
+  FOREIGN KEY (`workspace_id`) REFERENCES `brandy_workspaces` (`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`user_id`) REFERENCES `brandy_users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 1. Brands Table (Scoped by workspace_id)
 CREATE TABLE IF NOT EXISTS `brandy_brands` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `workspace_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `uuid` VARCHAR(36) NOT NULL UNIQUE,
   `name` VARCHAR(255) NOT NULL,
   `type` ENUM('agency', 'client') NOT NULL DEFAULT 'client',
@@ -31,6 +55,8 @@ CREATE TABLE IF NOT EXISTS `brandy_brands` (
   `competitor_watchouts` TEXT NULL COMMENT 'Global red flags competitors own and must be avoided',
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`workspace_id`) REFERENCES `brandy_workspaces` (`id`) ON DELETE CASCADE,
+  INDEX `idx_brandy_brands_workspace` (`workspace_id`),
   INDEX `idx_brandy_brands_type` (`type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -51,14 +77,14 @@ CREATE TABLE IF NOT EXISTS `brandy_brand_colors` (
   INDEX `idx_brand_colors_brand` (`brand_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 3. Visual Identity: Color Pairings (Contrast & Allowed Text rules)
+-- 3. Visual Identity: Color Pairings
 CREATE TABLE IF NOT EXISTS `brandy_color_pairings` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `brand_id` INT UNSIGNED NOT NULL,
   `background_color_id` INT UNSIGNED NOT NULL,
-  `allowed_headline_colors` JSON NULL COMMENT 'Array of brand_colors.id allowed for headlines',
-  `allowed_body_colors` JSON NULL COMMENT 'Array of brand_colors.id allowed for body copy',
-  `pairing_notes` TEXT NULL COMMENT 'Accessibility and context rules',
+  `allowed_headline_colors` JSON NULL,
+  `allowed_body_colors` JSON NULL,
+  `pairing_notes` TEXT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (`brand_id`) REFERENCES `brandy_brands` (`id`) ON DELETE CASCADE,
@@ -76,7 +102,7 @@ CREATE TABLE IF NOT EXISTS `brandy_brand_logos` (
   `mode` ENUM('light', 'dark', 'any') NOT NULL DEFAULT 'any',
   `url_embeddable_svg` VARCHAR(500) NULL,
   `url_download_png` VARCHAR(500) NULL,
-  `clear_space_rules` TEXT NULL COMMENT 'Clear space / empty padding instructions for layout engines',
+  `clear_space_rules` TEXT NULL,
   `min_size_digital_px` INT UNSIGNED NOT NULL DEFAULT 24,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -91,9 +117,9 @@ CREATE TABLE IF NOT EXISTS `brandy_brand_typography` (
   `role` ENUM('primary', 'secondary', 'fallback', 'accent') NOT NULL DEFAULT 'primary',
   `font_family` VARCHAR(255) NOT NULL,
   `weights` VARCHAR(100) NULL DEFAULT '400, 700',
-  `url_embed` VARCHAR(500) NULL COMMENT 'CSS @import or Google Fonts URL',
-  `url_download` VARCHAR(500) NULL COMMENT 'Downloadable package',
-  `usage_markdown` TEXT NULL COMMENT 'When and how to use this font',
+  `url_embed` VARCHAR(500) NULL,
+  `url_download` VARCHAR(500) NULL,
+  `usage_markdown` TEXT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (`brand_id`) REFERENCES `brandy_brands` (`id`) ON DELETE CASCADE,
@@ -106,12 +132,12 @@ CREATE TABLE IF NOT EXISTS `brandy_distinctive_assets` (
   `brand_id` INT UNSIGNED NOT NULL,
   `name` VARCHAR(255) NOT NULL,
   `type` ENUM('audio', 'visual', 'tagline', 'shape', 'character') NOT NULL DEFAULT 'visual',
-  `fame_score` TINYINT UNSIGNED NOT NULL DEFAULT 50 COMMENT 'Score 1-100: Audience recognition',
-  `uniqueness_score` TINYINT UNSIGNED NOT NULL DEFAULT 50 COMMENT 'Score 1-100: Exclusively attributed to brand',
+  `fame_score` TINYINT UNSIGNED NOT NULL DEFAULT 50,
+  `uniqueness_score` TINYINT UNSIGNED NOT NULL DEFAULT 50,
   `strategy_tag` ENUM('ignore', 'invest', 'maintain', 'capitalize') NOT NULL DEFAULT 'invest',
   `url_embed` VARCHAR(500) NULL,
   `url_download` VARCHAR(500) NULL,
-  `usage_rules` TEXT NULL COMMENT 'Markdown rules on reinforcing this distinctive asset',
+  `usage_rules` TEXT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (`brand_id`) REFERENCES `brandy_brands` (`id`) ON DELETE CASCADE,
@@ -122,10 +148,10 @@ CREATE TABLE IF NOT EXISTS `brandy_distinctive_assets` (
 CREATE TABLE IF NOT EXISTS `brandy_guidelines_copy` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `brand_id` INT UNSIGNED NOT NULL UNIQUE,
-  `tov_pillars` JSON NULL COMMENT 'Array of tone pillars e.g. ["Authoritative", "Human", "Witty"]',
-  `tov_do_markdown` TEXT NULL COMMENT 'Voice & phrasing examples the AI should mimic',
-  `tov_dont_markdown` TEXT NULL COMMENT 'Anti-patterns, banned jargon, competitor catchphrases to avoid',
-  `sample_copy_markdown` TEXT NULL COMMENT 'Benchmark copy examples',
+  `tov_pillars` JSON NULL,
+  `tov_do_markdown` TEXT NULL,
+  `tov_dont_markdown` TEXT NULL,
+  `sample_copy_markdown` TEXT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (`brand_id`) REFERENCES `brandy_brands` (`id`) ON DELETE CASCADE
@@ -135,9 +161,9 @@ CREATE TABLE IF NOT EXISTS `brandy_guidelines_copy` (
 CREATE TABLE IF NOT EXISTS `brandy_guidelines_visual` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `brand_id` INT UNSIGNED NOT NULL UNIQUE,
-  `imagery_description` TEXT NULL COMMENT 'Lighting, composition, mood for image prompt synthesis',
-  `imagery_exemplars_do` JSON NULL COMMENT 'Array of image URLs demonstrating best practice',
-  `imagery_exemplars_dont` JSON NULL COMMENT 'Array of image URLs demonstrating what to avoid',
+  `imagery_description` TEXT NULL,
+  `imagery_exemplars_do` JSON NULL,
+  `imagery_exemplars_dont` JSON NULL,
   `illustration_description` TEXT NULL,
   `illustration_exemplars_do` JSON NULL,
   `illustration_exemplars_dont` JSON NULL,
@@ -163,7 +189,7 @@ CREATE TABLE IF NOT EXISTS `brandy_icons` (
   `icon_set_id` INT UNSIGNED NOT NULL,
   `name` VARCHAR(255) NOT NULL,
   `url_embed_svg` VARCHAR(500) NULL,
-  `semantic_meaning` TEXT NULL COMMENT 'Crucial for AI: when to use this icon vs when not to',
+  `semantic_meaning` TEXT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (`icon_set_id`) REFERENCES `brandy_icon_sets` (`id`) ON DELETE CASCADE,
@@ -192,7 +218,7 @@ CREATE TABLE IF NOT EXISTS `brandy_best_in_class_exemplars` (
   `format` ENUM('web', 'video', 'social', 'display', 'print_ooh') NOT NULL DEFAULT 'web',
   `url` VARCHAR(500) NULL,
   `image_preview` VARCHAR(500) NULL,
-  `why_it_works` TEXT NULL COMMENT 'Why this is considered a benchmark gold standard',
+  `why_it_works` TEXT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (`brand_id`) REFERENCES `brandy_brands` (`id`) ON DELETE CASCADE,
@@ -219,7 +245,7 @@ CREATE TABLE IF NOT EXISTS `brandy_staging_items` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `job_id` INT UNSIGNED NOT NULL,
   `brand_id` INT UNSIGNED NOT NULL,
-  `category` VARCHAR(50) NOT NULL COMMENT 'e.g. color, typography, logo, tov, distinctive_asset, visual',
+  `category` VARCHAR(50) NOT NULL,
   `extracted_data` JSON NOT NULL,
   `confidence_score` TINYINT UNSIGNED NOT NULL DEFAULT 85,
   `status` ENUM('pending', 'approved', 'rejected', 'committed') NOT NULL DEFAULT 'pending',
@@ -231,21 +257,27 @@ CREATE TABLE IF NOT EXISTS `brandy_staging_items` (
   INDEX `idx_staging_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 13. System Settings
+-- 13. Workspace & Global Settings (workspace_id NULL = global default)
 CREATE TABLE IF NOT EXISTS `brandy_settings` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  `setting_key` VARCHAR(100) NOT NULL UNIQUE,
+  `workspace_id` INT UNSIGNED NULL DEFAULT NULL,
+  `setting_key` VARCHAR(100) NOT NULL,
   `setting_value` TEXT NULL,
-  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_workspace_setting` (`workspace_id`, `setting_key`),
+  FOREIGN KEY (`workspace_id`) REFERENCES `brandy_workspaces` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ==========================================================
--- SEED DATA: Showcase Brand (Aether Systems)
--- Note: First user who signs in via Magic Link is auto-promoted to admin.
+-- SEED DATA: Default Workspace & Showcase Brand (Aether Systems)
 -- ==========================================================
 
-INSERT INTO `brandy_brands` (`id`, `uuid`, `name`, `type`, `tagline`, `system_prompt_primer`, `competitor_watchouts`)
+INSERT IGNORE INTO `brandy_workspaces` (`id`, `name`, `slug`, `invite_code`)
+VALUES (1, 'Default Workspace', 'default', 'HR-DEFAULT01');
+
+INSERT INTO `brandy_brands` (`id`, `workspace_id`, `uuid`, `name`, `type`, `tagline`, `system_prompt_primer`, `competitor_watchouts`)
 VALUES (
+  1,
   1,
   'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
   'Aether Systems',
@@ -255,7 +287,6 @@ VALUES (
   '### Competitor Red Lines\n- **Never use vibrant purple (#7B2CBF) as a primary brand background**; this is owned by competitor NexusAI.\n- **Banned messaging:** Do NOT use words like "Revolutionize", "Paradigm shift", or "Disruptive" — these are heavily associated with legacy marketing from Vertex Cloud.\n- **Imagery Red Line:** Never depict glowing neural brains, floating holographic cubes, or handshakes with robots. All visuals must reflect realistic, robust engineering.'
 ) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
 
--- Colors
 INSERT INTO `brandy_brand_colors` (`id`, `brand_id`, `name`, `hex`, `rgb`, `is_primary_brand_color`, `usage_domain`, `ratio_guidelines_markdown`, `sort_order`)
 VALUES
 (1, 1, 'Obsidian Deep', '#0F172A', '15, 23, 42', 1, 'any', 'Primary dark background and dominant UI canvas color. Minimum 40% presence in high-contrast layouts.', 1),
@@ -265,22 +296,19 @@ VALUES
 (5, 1, 'Amber Alert', '#F59E0B', '245, 158, 11', 0, 'internal_only', 'Internal monitoring, system warnings, and diagnostic telemetry only. Do not use in public ad creatives.', 5)
 ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
 
--- Color Pairings
 INSERT INTO `brandy_color_pairings` (`id`, `brand_id`, `background_color_id`, `allowed_headline_colors`, `allowed_body_colors`, `pairing_notes`)
 VALUES
 (1, 1, 1, '[3, 2]', '[3, 4]', 'On Obsidian Deep (#0F172A), headlines must be Pure Mist (#F8FAFC) or Cyan Pulse (#06B6D4). Body copy must be Pure Mist or Steel Gray for WCAG AAA contrast.'),
 (2, 1, 3, '[1]', '[1, 4]', 'On Pure Mist (#F8FAFC) backgrounds, headlines and body must use Obsidian Deep (#0F172A). Never use Cyan Pulse for body text on light backgrounds.')
 ON DUPLICATE KEY UPDATE `pairing_notes` = VALUES(`pairing_notes`);
 
--- Logos
 INSERT INTO `brandy_brand_logos` (`id`, `brand_id`, `name`, `orientation`, `mode`, `url_embeddable_svg`, `url_download_png`, `clear_space_rules`, `min_size_digital_px`)
 VALUES
-(1, 1, 'Primary Landscape Light Mode', 'landscape', 'light', '/brandy/assets/demo/aether-logo-dark.svg', '/brandy/assets/demo/aether-logo-dark.png', 'Maintain clear space equal to the height of the letter "A" on all four sides. Never position closer than 24px to layout edges.', 32),
-(2, 1, 'Primary Landscape Dark Mode', 'landscape', 'dark', '/brandy/assets/demo/aether-logo-light.svg', '/brandy/assets/demo/aether-logo-light.png', 'Use on Obsidian Deep or dark imagery. Clear space equal to 1x the icon symbol height.', 32),
-(3, 1, 'Mark Symbol Icon', 'symbol_only', 'any', '/brandy/assets/demo/aether-symbol.svg', '/brandy/assets/demo/aether-symbol.png', 'For app icons, favicons, and avatars. Minimum digital display size is 16px.', 16)
+(1, 1, 'Primary Landscape Light Mode', 'landscape', 'light', '/house-rules/assets/demo/aether-logo-dark.svg', '/house-rules/assets/demo/aether-logo-dark.png', 'Maintain clear space equal to the height of the letter "A" on all four sides. Never position closer than 24px to layout edges.', 32),
+(2, 1, 'Primary Landscape Dark Mode', 'landscape', 'dark', '/house-rules/assets/demo/aether-logo-light.svg', '/house-rules/assets/demo/aether-logo-light.png', 'Use on Obsidian Deep or dark imagery. Clear space equal to 1x the icon symbol height.', 32),
+(3, 1, 'Mark Symbol Icon', 'symbol_only', 'any', '/house-rules/assets/demo/aether-symbol.svg', '/house-rules/assets/demo/aether-symbol.png', 'For app icons, favicons, and avatars. Minimum digital display size is 16px.', 16)
 ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
 
--- Typography
 INSERT INTO `brandy_brand_typography` (`id`, `brand_id`, `role`, `font_family`, `weights`, `url_embed`, `url_download`, `usage_markdown`)
 VALUES
 (1, 1, 'primary', 'Plus Jakarta Sans', '400, 600, 700, 800', 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap', 'https://fonts.google.com/specimen/Plus+Jakarta+Sans', 'Primary font for all UI elements, navigation, hero headers, and titles. H1 and H2 should use weight 700 or 800 with tight letter-spacing (-0.02em).'),
@@ -288,15 +316,13 @@ VALUES
 (3, 1, 'fallback', 'JetBrains Mono', '400, 500', 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap', 'https://fonts.google.com/specimen/JetBrains+Mono', 'Code snippets, API parameters, terminal outputs, and system metrics.')
 ON DUPLICATE KEY UPDATE `font_family` = VALUES(`font_family`);
 
--- Distinctive Assets (Romaniuk Grid)
 INSERT INTO `brandy_distinctive_assets` (`id`, `brand_id`, `name`, `type`, `fame_score`, `uniqueness_score`, `strategy_tag`, `url_embed`, `usage_rules`)
 VALUES
-(1, 1, 'The Cyan Pulse Vector', 'shape', 85, 92, 'capitalize', '/brandy/assets/demo/aether-symbol.svg', 'Our hallmark 3-point geometric pulse. Must be present on all flagship product screens and executive presentations. Capitalize on high fame and uniqueness.'),
+(1, 1, 'The Cyan Pulse Vector', 'shape', 85, 92, 'capitalize', '/house-rules/assets/demo/aether-symbol.svg', 'Our hallmark 3-point geometric pulse. Must be present on all flagship product screens and executive presentations. Capitalize on high fame and uniqueness.'),
 (2, 1, 'Engineered for Zero Downtime', 'tagline', 65, 80, 'maintain', NULL, 'Core corporate tagline. Maintain presence in all enterprise pitch decks and website footers.'),
 (3, 1, 'Dark-Mode Grid Surface Aesthetic', 'visual', 78, 55, 'invest', NULL, 'Obsidian deep canvas with subtle 1px grid lines. Invest in increasing uniqueness through consistent visual treatment across all web experiences.')
 ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
 
--- Guidelines Copy
 INSERT INTO `brandy_guidelines_copy` (`id`, `brand_id`, `tov_pillars`, `tov_do_markdown`, `tov_dont_markdown`, `sample_copy_markdown`)
 VALUES (
   1,
@@ -307,25 +333,21 @@ VALUES (
   '### Benchmark Copy\n"Enterprise workloads cannot tolerate non-deterministic failure. Aether Systems provides isolated, mathematically verified edge compute pipelines with millisecond predictability."'
 ) ON DUPLICATE KEY UPDATE `brand_id` = VALUES(`brand_id`);
 
--- Guidelines Visual
 INSERT INTO `brandy_guidelines_visual` (`id`, `brand_id`, `imagery_description`, `imagery_exemplars_do`, `imagery_exemplars_dont`, `illustration_description`)
 VALUES (
   1,
   1,
   'Visuals must convey precision engineering, physical datacenter architecture, and modern developer environments. Lighting should be moody, dark-mode biased with subtle cyan/blue backlighting. Real humans in photography should be focused on complex problem solving in authentic modern technical workspaces.',
-  '["/brandy/assets/demo/visual-do-1.jpg", "/brandy/assets/demo/visual-do-2.jpg"]',
-  '["/brandy/assets/demo/visual-dont-1.jpg"]',
+  '["/house-rules/assets/demo/visual-do-1.jpg", "/house-rules/assets/demo/visual-do-2.jpg"]',
+  '["/house-rules/assets/demo/visual-dont-1.jpg"]',
   'Vector schematics, isometric topology diagrams, and high-precision line art. Stroke width consistent at 1.5px or 2px.'
 ) ON DUPLICATE KEY UPDATE `brand_id` = VALUES(`brand_id`);
 
--- Settings Defaults
-INSERT INTO `brandy_settings` (`setting_key`, `setting_value`)
-VALUES 
-('gemini_api_key', ''),
-('gemini_model', 'gemini-3.7-flash'),
-('default_brand_id', '1'),
-('app_theme', 'dark'),
-('auth_domain_restriction', '')
-ON DUPLICATE KEY UPDATE `setting_key` = VALUES(`setting_key`);
+INSERT IGNORE INTO `brandy_settings` (`workspace_id`, `setting_key`, `setting_value`)
+VALUES
+(NULL, 'gemini_api_key', ''),
+(NULL, 'gemini_model', 'gemini-3.7-flash'),
+(NULL, 'app_theme', 'dark'),
+(NULL, 'auth_domain_restriction', '');
 
 SET FOREIGN_KEY_CHECKS = 1;

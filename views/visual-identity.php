@@ -1,12 +1,12 @@
 <?php
 /**
- * Brandy - Visual Identity Management View
+ * House Rules - Visual Identity Management View
  */
 
 $pageTitle = 'Visual Identity & Design Tokens';
 
 // Handle Form Submissions
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['brandy_csrf_token'] ?? '')) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCsrfToken($_POST['house_rules_csrf_token'] ?? '')) {
     $action = $_POST['action'] ?? '';
 
     // Save Color
@@ -175,7 +175,7 @@ include __DIR__ . '/header.php';
                 <div>
                     <!-- Visual Swatch Block -->
                     <div class="w-full h-24 rounded-xl border border-slate-800/80 shadow-inner flex items-end p-2.5 justify-between relative group" style="background-color: <?php echo e($color['hex']); ?>;">
-                        <button onclick="BrandyApp.copyToClipboard('<?php echo e($color['hex']); ?>', this)" class="opacity-0 group-hover:opacity-100 transition px-2 py-1 rounded bg-slate-950/80 text-white text-[10px] font-mono shadow">
+                        <button onclick="HouseRulesApp.copyToClipboard('<?php echo e($color['hex']); ?>', this)" class="opacity-0 group-hover:opacity-100 transition px-2 py-1 rounded bg-slate-950/80 text-white text-[10px] font-mono shadow">
                             Copy Hex
                         </button>
                         <?php if ($color['is_primary_brand_color']): ?>
@@ -587,7 +587,7 @@ include __DIR__ . '/header.php';
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-300 uppercase mb-1">SVG URL (or uploaded)</label>
-                    <input type="text" name="url_embeddable_svg" placeholder="/brandy/uploads/logo.svg" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 text-xs font-mono">
+                    <input type="text" name="url_embeddable_svg" placeholder="/house-rules/uploads/logo.svg" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 text-xs font-mono">
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-slate-300 uppercase mb-1">Min Digital Size (px)</label>

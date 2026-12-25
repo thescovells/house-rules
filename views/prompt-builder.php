@@ -1,6 +1,6 @@
 <?php
 /**
- * Brandy - Interactive Prompt Builder for Human Creators
+ * House Rules - Interactive Prompt Builder for Human Creators
  */
 
 $pageTitle = 'Human Prompt Builder';
@@ -66,7 +66,7 @@ include __DIR__ . '/header.php';
                 <span class="text-[11px] font-bold text-slate-400 block mb-1">Direct LLM API / MCP URL:</span>
                 <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs font-mono">
                     <span class="text-cyan-400 truncate"><?php echo BASE_PATH; ?>/api/v1/brand/<?php echo substr($currentBrand['uuid'] ?? 'uuid', 0, 8); ?>.../prompt</span>
-                    <button onclick="BrandyApp.copyToClipboard(window.location.origin + '<?php echo BASE_PATH; ?>/api/v1/brand/<?php echo $currentBrand['uuid'] ?? ''; ?>/prompt?task=full', this)" class="text-slate-400 hover:text-white ml-2 text-[11px]">Copy</button>
+                    <button onclick="HouseRulesApp.copyToClipboard(window.location.origin + '<?php echo BASE_PATH; ?>/api/v1/brand/<?php echo $currentBrand['uuid'] ?? ''; ?>/prompt?task=full', this)" class="text-slate-400 hover:text-white ml-2 text-[11px]">Copy</button>
                 </div>
             </div>
         </div>
@@ -115,7 +115,9 @@ document.addEventListener('DOMContentLoaded', () => {
     new PromptBuilder({
         brandUuid: '<?php echo $currentBrand['uuid'] ?? ''; ?>',
         brandId: <?php echo $currentBrand['id'] ?? 1; ?>,
-        apiBase: '<?php echo BASE_PATH; ?>/api/v1'
+        apiBase: '<?php echo BASE_PATH; ?>/api/v1',
+        apiKey: '<?php echo e($currentUser['api_key'] ?? ''); ?>',
+        workspaceId: <?php echo (int)($activeWorkspaceId ?? 1); ?>
     });
 });
 </script>

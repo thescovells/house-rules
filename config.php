@@ -1,17 +1,17 @@
 <?php
 /**
- * Brandy - AI-First Brand Guidelines System
+ * House Rules - AI-First Brand Guidelines System
  * Configuration & Isolation Setup
  *
- * Target Environment: scovell.xyz/brandy/
+ * Target Environment: scovell.xyz/house-rules/
  */
 
 // 1. Session Isolation
 // Cross-app isolation: unique session name and strict cookie path
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
-    session_name('brandy_session');
+    session_name('house_rules_session');
 
-    $cookiePath = '/brandy/';
+    $cookiePath = '/house-rules/';
     $isSecure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443);
 
     session_set_cookie_params([
@@ -27,10 +27,10 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
 }
 
 // 2. Base Paths & URL Constants
-define('APP_NAME', 'Brandy');
-define('APP_VERSION', '1.1.0');
+define('APP_NAME', 'House Rules');
+define('APP_VERSION', '2.0.0');
 define('APP_DIR', __DIR__);
-define('BASE_PATH', '/brandy');
+define('BASE_PATH', '/house-rules');
 define('UPLOAD_DIR', __DIR__ . '/uploads');
 define('CACHE_DIR', __DIR__ . '/cache');
 
@@ -44,10 +44,11 @@ if (is_file($localDbConfig)) {
     require_once $localDbConfig;
 }
 
-if (!defined('DB_HOST')) define('DB_HOST', getenv('BRANDY_DB_HOST') ?: 'localhost');
-if (!defined('DB_USER')) define('DB_USER', getenv('BRANDY_DB_USER') ?: '');
-if (!defined('DB_PASS')) define('DB_PASS', getenv('BRANDY_DB_PASS') ?: '');
-if (!defined('DB_NAME')) define('DB_NAME', getenv('BRANDY_DB_NAME') ?: 'scovell');
+if (!defined('DB_HOST')) define('DB_HOST', getenv('HOUSE_RULES_DB_HOST') ?: getenv('BRANDY_DB_HOST') ?: 'localhost');
+if (!defined('DB_USER')) define('DB_USER', getenv('HOUSE_RULES_DB_USER') ?: getenv('BRANDY_DB_USER') ?: '');
+if (!defined('DB_PASS')) define('DB_PASS', getenv('HOUSE_RULES_DB_PASS') ?: getenv('BRANDY_DB_PASS') ?: '');
+if (!defined('DB_NAME')) define('DB_NAME', getenv('HOUSE_RULES_DB_NAME') ?: getenv('BRANDY_DB_NAME') ?: 'scovell');
+// Preserve existing MySQL table prefix so live tables remain intact
 define('DB_PREFIX', 'brandy_');
 
 // 4. Default AI Model

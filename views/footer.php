@@ -1,6 +1,6 @@
 <?php
 /**
- * Brandy - Footer Template
+ * House Rules - Footer Template
  */
 ?>
             </div><!-- /p-6 md:p-8 -->

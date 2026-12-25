@@ -1,5 +1,5 @@
 /**
- * Brandy - Romaniuk Distinctive Asset Grid Interactive Chart
+ * House Rules - Romaniuk Distinctive Asset Grid Interactive Chart
  */
 
 class RomaniukGrid {

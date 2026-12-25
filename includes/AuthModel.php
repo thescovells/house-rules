@@ -1,10 +1,8 @@
 <?php
 /**
- * Brandy - Authentication & User API Key Model
- * Restriction: Open-source passwordless email authentication
- * Roles:
- * - 'admin': Master Admin (can create/delete brand profiles, edit system Gemini API keys, manage roles)
- * - 'member': Brand Guidelines Editor (can edit and view all guidelines, colors, logos, ToV, use prompt builder & ingest)
+ * House Rules - Authentication & User API Key Model
+ * Multi-tenant passwordless email authentication.
+ * Each new user automatically gets a personal workspace (role='owner') via WorkspaceModel.
  */
 
 require_once __DIR__ . '/../db.php';
@@ -34,7 +32,7 @@ class AuthModel {
      * Generate secure API key
      */
     public static function generateApiKey(): string {
-        return 'brandy_sk_' . bin2hex(random_bytes(20));
+        return 'hr_sk_' . bin2hex(random_bytes(20));
     }
 
     /**
@@ -84,23 +82,8 @@ class AuthModel {
     }
 
     /**
-     * Get all users
-     */
-    public static function getAllUsers(): array {
-        try {
-            $pdo = DB::getConnection();
-            $stmt = $pdo->query("SELECT id, email, name, role, created_at, last_login_at FROM " . DB_PREFIX . "users ORDER BY role ASC, id ASC");
-            return $stmt->fetchAll();
-        } catch (Exception $e) {
-            return [];
-        }
-    }
-
-    const MASTER_ADMIN_EMAILS = [];
-
-    /**
      * Get or create a user.
-     * If this is the first user in the workspace, automatically grant 'admin' role.
+     * Multi-tenant: new users start with global role='member' and receive a personal workspace (role='owner').
      */
     public static function createOrGetUser(string $email, ?string $name = null): array {
         $email = trim(strtolower($email));
@@ -110,67 +93,21 @@ class AuthModel {
 
         $existing = self::getUserByEmail($email);
         if ($existing) {
-            // Auto-promote if designated master admin email
-            if (in_array($email, self::MASTER_ADMIN_EMAILS) && $existing['role'] !== 'admin') {
-                self::updateUserRole((int)$existing['id'], 'admin');
-                $existing['role'] = 'admin';
-            }
             return $existing;
         }
 
         $pdo = DB::getConnection();
-
-        // Check if there are any existing users or if designated master admin
-        $cntStmt = $pdo->query("SELECT COUNT(*) as c FROM " . DB_PREFIX . "users");
-        $userCount = (int)$cntStmt->fetch()['c'];
-        $isMasterEmail = in_array($email, self::MASTER_ADMIN_EMAILS) || strpos($email, 'admin@') === 0;
-        $role = ($userCount === 0 || $isMasterEmail) ? 'admin' : 'member';
-
         $apiKey = self::generateApiKey();
         $userName = $name ?: ucfirst(explode('@', $email)[0]);
 
         $stmt = $pdo->prepare("
             INSERT INTO " . DB_PREFIX . "users (email, name, role, api_key, created_at, last_login_at)
-            VALUES (?, ?, ?, ?, NOW(), NOW())
+            VALUES (?, ?, 'member', ?, NOW(), NOW())
         ");
-        $stmt->execute([$email, $userName, $role, $apiKey]);
+        $stmt->execute([$email, $userName, $apiKey]);
         $newId = (int)$pdo->lastInsertId();
 
         return self::getUserById($newId);
-    }
-
-    /**
-     * Update a user's role (admin / member)
-     */
-    public static function updateUserRole(int $userId, string $role): bool {
-        if (!in_array($role, ['admin', 'member'])) {
-            return false;
-        }
-
-        $pdo = DB::getConnection();
-
-        // If demoting an admin, ensure at least one other admin remains
-        if ($role === 'member') {
-            $stmt = $pdo->query("SELECT COUNT(*) as c FROM " . DB_PREFIX . "users WHERE role = 'admin'");
-            $adminCount = (int)$stmt->fetch()['c'];
-            $targetUser = self::getUserById($userId);
-            if ($targetUser && $targetUser['role'] === 'admin' && $adminCount <= 1) {
-                throw new Exception("Cannot demote the last remaining Master Admin.");
-            }
-        }
-
-        $stmt = $pdo->prepare("UPDATE " . DB_PREFIX . "users SET role = ? WHERE id = ?");
-        return $stmt->execute([$role, $userId]);
-    }
-
-    /**
-     * Check if user has Master Admin role
-     */
-    public static function isAdmin(?array $user = null): bool {
-        if ($user === null) {
-            $user = self::getCurrentUser();
-        }
-        return ($user && ($user['role'] ?? '') === 'admin');
     }
 
     /**
@@ -188,12 +125,13 @@ class AuthModel {
      * Set session for user
      */
     public static function loginUser(array $user): void {
-        $_SESSION['brandy_user_id'] = (int)$user['id'];
-        $_SESSION['brandy_user_email'] = $user['email'];
-        $_SESSION['brandy_user_name'] = $user['name'];
-        $_SESSION['brandy_user_role'] = $user['role'];
+        if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
+        $_SESSION['house_rules_user_id'] = (int)$user['id'];
+        $_SESSION['house_rules_user_email'] = $user['email'];
+        $_SESSION['house_rules_user_name'] = $user['name'];
 
-        // Update last login
         try {
             $pdo = DB::getConnection();
             $stmt = $pdo->prepare("UPDATE " . DB_PREFIX . "users SET last_login_at = NOW() WHERE id = ?");
@@ -205,17 +143,23 @@ class AuthModel {
      * Get current logged-in user from session
      */
     public static function getCurrentUser(): ?array {
-        if (empty($_SESSION['brandy_user_id'])) {
+        if (empty($_SESSION['house_rules_user_id'])) {
             return null;
         }
-        return self::getUserById((int)$_SESSION['brandy_user_id']);
+        return self::getUserById((int)$_SESSION['house_rules_user_id']);
     }
 
     /**
      * Logout
      */
     public static function logout(): void {
-        unset($_SESSION['brandy_user_id'], $_SESSION['brandy_user_email'], $_SESSION['brandy_user_name'], $_SESSION['brandy_user_role']);
+        unset(
+            $_SESSION['house_rules_user_id'],
+            $_SESSION['house_rules_user_email'],
+            $_SESSION['house_rules_user_name'],
+            $_SESSION['house_rules_active_workspace'],
+            $_SESSION['house_rules_active_brand']
+        );
     }
 
     /**
@@ -232,45 +176,43 @@ class AuthModel {
     }
 
     /**
-     * Require Master Admin role
+     * Extract API key from Authorization Bearer, X-API-Key, or query param
+     * Supports both hr_sk_* and legacy brandy_sk_* keys
      */
-    public static function requireAdmin(): array {
-        $user = self::requireLogin();
-        if (!self::isAdmin($user)) {
-            setFlash('error', 'Access Restricted: Master Admin privileges required for this action.');
-            header("Location: " . BASE_PATH . "/?view=dashboard");
-            exit;
-        }
-        return $user;
-    }
-
-    /**
-     * Authenticate REST API or MCP request via Bearer token, X-API-Key, or query param
-     */
-    public static function authenticateApi(): array {
+    public static function extractApiKey(?array $params = null): ?string {
         $apiKey = null;
 
-        // 1. Authorization header (Bearer <key>)
         $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-        if (preg_match('/Bearer\s+(brandy_sk_[a-zA-Z0-9_]+)/i', $authHeader, $matches)) {
+        if (preg_match('/Bearer\s+((?:hr_sk_|brandy_sk_)[a-zA-Z0-9_]+)/i', $authHeader, $matches)) {
             $apiKey = $matches[1];
         }
 
-        // 2. Custom header X-API-Key
         if (!$apiKey && !empty($_SERVER['HTTP_X_API_KEY'])) {
             $apiKey = trim($_SERVER['HTTP_X_API_KEY']);
         }
 
-        // 3. Query string fallback (?api_key=...)
         if (!$apiKey && !empty($_GET['api_key'])) {
             $apiKey = trim($_GET['api_key']);
         }
+
+        if (!$apiKey && $params && !empty($params['api_key'])) {
+            $apiKey = trim($params['api_key']);
+        }
+
+        return $apiKey;
+    }
+
+    /**
+     * Authenticate REST API request via Bearer token, X-API-Key, or query param
+     */
+    public static function authenticateApi(): array {
+        $apiKey = self::extractApiKey();
 
         if (!$apiKey) {
             jsonResponse([
                 'status' => 'error',
                 'error' => 'Unauthorized: Missing API key.',
-                'message' => 'Please provide a valid Brandy API key via Authorization: Bearer <key> header or X-API-Key header.'
+                'message' => 'Please provide a valid House Rules API key via Authorization: Bearer <key> header or X-API-Key header.'
             ], 401);
         }
 
